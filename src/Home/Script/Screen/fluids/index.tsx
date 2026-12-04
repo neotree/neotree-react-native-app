@@ -1,9 +1,10 @@
-import React, { useState, useMemo, useCallback } from 'react';
+import React, { useState, useMemo, useCallback, useEffect } from 'react';
 import { Alert } from 'react-native';
 
 import { useScriptContext } from '@/src/contexts/script';
 import { Box, Br, Card, Dropdown, Modal, Text, TextInput, Radio } from '../../../../components';
 import * as types from '../../../../types';
+import { buildDrugFluidAnswer, drugFluidAnswersMatch, refreshDrugFluidAnswers } from '@/src/utils/drug-fluid-answers';
 
 type TypeFluidsProps = types.ScreenTypeProps & {
     
@@ -35,7 +36,22 @@ export function TypeFluids({ entry }: TypeFluidsProps) {
         };
     }, [activeScreen]);
 
-    const [values, setValues] = useState<types.ScreenEntryValue[]>(entry?.values || []);
+    // Saved answers carry the amount worked out when they were given. Rebuild them from the current calculation, so a
+    // corrected weight (or age, gestation) changes what is saved and printed, not just what is shown (NEOAPP-1617).
+    const [values, setValues] = useState<types.ScreenEntryValue[]>(() => (
+        refreshDrugFluidAnswers('fluid', entry?.values || [], fluids, printable).values
+    ));
+
+    useEffect(() => {
+        const saved = entry?.values || [];
+        if (!saved.length) return;
+        const refreshed = refreshDrugFluidAnswers('fluid', saved, fluids, printable);
+        if (drugFluidAnswersMatch(saved, refreshed.values)) return;
+        // A new fluid now offered has no answer yet, so the screen must be answered again before moving on.
+        setEntryValues(refreshed.complete ? refreshed.values : undefined);
+        // Only when the screen opens: later changes go through onSelect / clearSelection / closeModal.
+        // eslint-disable-next-line react-hooks/exhaustive-deps
+    }, []);
     const [currentDrug, setCurrentDrug] = useState<null | { 
         key: string; 
         other?: boolean;
@@ -47,41 +63,7 @@ export function TypeFluids({ entry }: TypeFluidsProps) {
         setValues(prev => {
             _values = [
                 ...prev.filter(v => v.key !== fluid.key),
-                {
-                    value: fluid.key,
-                    valueText: `${fluid.drug}`,
-                    label: fluid.drug,
-                    key: fluid.key,
-                    dataType: 'fluid',
-                    exclusive: false,
-                    confidential: false,
-                    exportType: 'fluid',
-                    data: fluid,
-                    printable: printable && isSelected,
-                    selected: isSelected,
-                    extraLabels: [
-                        {
-                            title: 'Hourly volume',
-                            label: `${fluid.hourlyDosage} ${fluid.drugUnit} every ${fluid.hourlyFeed} hours`,
-                        },
-                        {
-                            title: 'Administration frequency',
-                            label: fluid.administrationFrequency,
-                        },
-                        {
-                            title: 'Route of Administration',
-                            label: fluid.routeOfAdministration,
-                        },
-                        {
-                            title: 'Dosage text',
-                            label: fluid.dosageText,
-                            printTitle: false,
-                        },
-                        {
-                            label: fluid.managementText,
-                        },
-                    ],
-                },
+                buildDrugFluidAnswer('fluid', fluid, { selected: isSelected, printable, }),
             ];
 
             _values = _values.sort((a, b) => {
@@ -96,7 +78,7 @@ export function TypeFluids({ entry }: TypeFluidsProps) {
             const completed = fluids.length === _values.length;
             setEntryValues(completed ? _values : undefined);
         }, 0);
-    }, [fluids, setEntryValues]);
+    }, [fluids, printable, setEntryValues]);
 
     const clearSelection = useCallback((fluid: types.DrugsLibraryItem) => {
         let _values: typeof values = [];

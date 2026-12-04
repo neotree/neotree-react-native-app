@@ -1,9 +1,10 @@
-import React, { useState, useMemo, useCallback } from 'react';
+import React, { useState, useMemo, useCallback, useEffect } from 'react';
 import { Alert } from 'react-native';
 
 import { useScriptContext } from '@/src/contexts/script';
 import { Box, Br, Card, Dropdown, TextInput, Modal, Text, Radio } from '@/src/components';
 import * as types from '@/src/types';
+import { buildDrugFluidAnswer, drugFluidAnswersMatch, refreshDrugFluidAnswers } from '@/src/utils/drug-fluid-answers';
 
 type TypeDrugsProps = types.ScreenTypeProps & {
     
@@ -40,7 +41,22 @@ export function TypeDrugs({ entry }: TypeDrugsProps) {
         };
     }, [activeScreen, activeScreenEntry]);
 
-    const [values, setValues] = useState<types.ScreenEntryValue[]>(entry?.values || []);
+    // Saved answers carry the amount worked out when they were given. Rebuild them from the current calculation, so a
+    // corrected weight (or age, gestation) changes what is saved and printed, not just what is shown (NEOAPP-1617).
+    const [values, setValues] = useState<types.ScreenEntryValue[]>(() => (
+        refreshDrugFluidAnswers('drug', entry?.values || [], drugs, printable).values
+    ));
+
+    useEffect(() => {
+        const saved = entry?.values || [];
+        if (!saved.length) return;
+        const refreshed = refreshDrugFluidAnswers('drug', saved, drugs, printable);
+        if (drugFluidAnswersMatch(saved, refreshed.values)) return;
+        // A new drug now offered has no answer yet, so the screen must be answered again before moving on.
+        setEntryValues(refreshed.complete ? refreshed.values : undefined);
+        // Only when the screen opens: later changes go through onSelect / clearSelection / closeModal.
+        // eslint-disable-next-line react-hooks/exhaustive-deps
+    }, []);
     const [currentDrug, setCurrentDrug] = useState<null | { 
         key: string; 
         other?: boolean;
@@ -52,41 +68,7 @@ export function TypeDrugs({ entry }: TypeDrugsProps) {
         setValues(prev => {
             _values = [
                 ...prev.filter(v => v.key !== drug.key),
-                {
-                    value: drug.key,
-                    valueText: `${drug.drug}`,
-                    label: drug.drug,
-                    key: drug.key,
-                    dataType: 'drug',
-                    exclusive: false,
-                    confidential: false,
-                    exportType: 'drug',
-                    data: drug,
-                    printable: printable && isSelected,
-                    selected: isSelected,
-                    extraLabels: [
-                        {
-                            title: 'Dosage',
-                            label: `${drug.dosage} ${drug.drugUnit}`,
-                        },
-                        {
-                            title: 'Administration frequency',
-                            label: drug.administrationFrequency,
-                        },
-                        {
-                            title: 'Route of Administration',
-                            label: drug.routeOfAdministration,
-                        },
-                        {
-                            title: 'Dosage text',
-                            label: drug.dosageText,
-                            printTitle: false,
-                        },
-                        {
-                            label: `${drug.managementText}`,
-                        },
-                    ],
-                },
+                buildDrugFluidAnswer('drug', drug, { selected: isSelected, printable, }),
             ];
             
             _values = _values.sort((a, b) => {
@@ -101,7 +83,7 @@ export function TypeDrugs({ entry }: TypeDrugsProps) {
             const completed = drugs.length === _values.length;
             setEntryValues(completed ? _values : undefined);
         }, 0);
-    }, [drugs, setEntryValues]);
+    }, [drugs, printable, setEntryValues]);
 
     const clearSelection = useCallback((drug: types.DrugsLibraryItem) => {
         let _values: typeof values = [];
