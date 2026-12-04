@@ -1,0 +1,72 @@
+import type { DrugsLibraryItem, Screen, ScreenEntry, ScreenEntryValue } from '@/src/types';
+import { evaluateDrugsScreen } from './evaluate-drugs-screen';
+import { evaluateFluidsScreen } from './evaluate-fluids-screen';
+
+type TreatmentType = 'drugs' | 'fluids';
+type CalculatedAdvice = DrugsLibraryItem & { weight?: number | null; age?: number | null; gestation?: number | null };
+
+const adviceFields = [
+    'id', 'itemId', 'key', 'drug', 'dosage', 'drugUnit', 'administrationFrequency',
+    'routeOfAdministration', 'dosageText', 'managementText', 'hourlyDosage', 'hourlyFeed',
+    'weight', 'age', 'gestation',
+] as const;
+
+function answerMatchesAdvice(answer: ScreenEntryValue, advice: CalculatedAdvice): boolean {
+    const saved = answer.data as CalculatedAdvice | undefined;
+    if (!saved || answer.key !== advice.key) return false;
+    return adviceFields.every(field => saved[field] === advice[field]);
+}
+
+/** Return only treatment screen ids whose saved answers differ from current advice. */
+export function findStaleTreatmentScreenIds({
+    entries,
+    cachedEntries,
+    screens,
+    drugsLibrary,
+    scriptType,
+    evaluateCondition,
+}: {
+    entries: ScreenEntry[];
+    cachedEntries: ScreenEntry[];
+    screens: Screen[];
+    drugsLibrary: DrugsLibraryItem[];
+    scriptType?: string;
+    evaluateCondition: (condition: string) => boolean;
+}): Set<string> {
+    const stale = new Set<string>();
+    const candidates = new Map<string, ScreenEntry>();
+    for (const entry of [...cachedEntries, ...entries]) {
+        if (entry.screen?.type === 'drugs' || entry.screen?.type === 'fluids') {
+            candidates.set(`${entry.screen.id}`, entry);
+        }
+    }
+
+    if (!candidates.size) return stale;
+
+    for (const [screenId, entry] of candidates) {
+        const screen = screens.find(s => `${s.id}` === screenId);
+        if (!screen || (screen.type !== 'drugs' && screen.type !== 'fluids')) {
+            stale.add(screenId);
+            continue;
+        }
+
+        const type = screen.type as TreatmentType;
+        const evaluated = type === 'drugs'
+            ? evaluateDrugsScreen({ entries, drugsLibrary, screen, scriptType, evaluateCondition })
+            : evaluateFluidsScreen({ entries, drugsLibrary, screen, scriptType, evaluateCondition });
+        const advice = (type === 'drugs'
+            ? evaluated.data?.metadata?.drugs
+            : evaluated.data?.metadata?.fluids) as CalculatedAdvice[] | undefined;
+        const answers = entry.values || [];
+
+        if (!advice || answers.length !== advice.length ||
+            advice.some(item => !answers.some(answer => answerMatchesAdvice(answer, item)))) {
+            stale.add(screenId);
+        }
+    }
+    return stale;
+}
+
+export function withoutStaleTreatmentEntries(entries: ScreenEntry[], staleIds: Set<string>): ScreenEntry[] {
+    return staleIds.size ? entries.filter(entry => !staleIds.has(`${entry.screen.id}`)) : entries;
+}
