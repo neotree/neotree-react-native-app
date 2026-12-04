@@ -22,6 +22,7 @@ import { evaluateFluidsScreen } from '@/src/utils/evaluate-fluids-screen';
 import { buildOutcomeEntries } from '@/src/utils/outcome-collections';
 import { compileCondition, createBuildForm, flattenRepeatables, parseConditionString, sanitizeCondition } from '@/src/utils/condition-pipeline';
 import { evaluateExpression } from '@/src/utils/safe-eval';
+import { findDateLimitViolations } from '@/src/utils/date-limits';
 import { DateAndTimeOfDeathRadio, DateAndTimeOfDeathModal, useDateAndTimeOfDeathState } from './date-and-time-of-birth';
 import moment from "moment";
 import { logError, logWarning } from '@/src/utils/logError';
@@ -869,11 +870,24 @@ function useScriptContextValue(props: ScriptContextProviderProps) {
     }, [screens]);
 
     const handleReviewNoPress = useCallback(async () => {
+        // Final check before a completed session is saved (NEOAPP-1615): a date can be valid when entered and become
+        // invalid later, e.g. Date of Birth changed from the review screen after Date of Admission was entered.
+        const dateViolations = findDateLimitViolations(entries, screens);
+        if (dateViolations.length) {
+            Alert.alert(
+                'Please check these dates',
+                dateViolations
+                    .map(v => `${v.screenTitle ? `${v.screenTitle} - ` : ''}${v.fieldLabel}: ${v.message}`)
+                    .join('\n\n'),
+            );
+            return;
+        }
+
         const summary = await createSummaryAndSaveSession({ completed: true });
         setShouldReview(false);
         setReview(false);
         setSummary(summary);
-    }, [createSummaryAndSaveSession]);
+    }, [createSummaryAndSaveSession, entries, screens]);
 
     const goNext = useCallback(async () => {
         await new Promise((resolve) => {

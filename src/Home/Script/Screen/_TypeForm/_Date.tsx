@@ -3,6 +3,7 @@ import moment from 'moment';
 import { Box, DatePicker } from '../../../../components';
 import * as types from '../../../../types';
 import { toLocalISOString } from '../../../../utils/toLocalISOString';
+import { getDateLimits, getDateLimitErrors, parseToDate } from '../../../../utils/date-limits';
 
 type DateFieldProps = types.ScreenFormTypeProps & {
 
@@ -10,53 +11,6 @@ type DateFieldProps = types.ScreenFormTypeProps & {
 
 type DateFieldType = 'date' | 'datetime';
 type DefaultValueType = 'date_now' | 'date_noon' | 'date_midnight';
-
-const normalizeDateBoundary = (
-  date: Date,
-  boundary: 'min' | 'max',
-  currentFieldType?: string,
-  relatedFieldType?: string
-): Date => {
-  const normalized = new Date(date);
-  const compareByDay = currentFieldType === 'date' || relatedFieldType === 'date';
-
-  if (compareByDay) {
-    if (boundary === 'min') {
-      normalized.setHours(0, 0, 0, 0);
-    } else {
-      normalized.setHours(23, 59, 59, 999);
-    }
-  }
-
-  return normalized;
-};
-
-// Helper: Parse date string to Date object, handling both formats
-const parseToDate = (value: any): Date | null => {
-  if (!value) return null;
-  if (value instanceof Date && !isNaN(value.getTime())) return value;
-  
-  try {
-    // Handle shortened format like "2025-12-03 10:12"
-    if (typeof value === 'string') {
-      // If it's missing seconds, add them
-      if (/^\d{4}-\d{2}-\d{2} \d{2}:\d{2}$/.test(value)) {
-        value = `${value}:00`;
-      }
-      // If it's just a date, add time
-      else if (/^\d{4}-\d{2}-\d{2}$/.test(value)) {
-        value = `${value}T00:00:00`;
-      }
-      // If it has space instead of T, replace it
-      value = value.replace(' ', 'T');
-    }
-    
-    const parsed = new Date(value);
-    return isNaN(parsed.getTime()) ? null : parsed;
-  } catch {
-    return null;
-  }
-};
 
 // Helper: Format date based on field type (for display only)
 const formatDate = (date: Date, type: DateFieldType): string => {
@@ -94,67 +48,14 @@ export function DateField({
   const canEdit = repeatable ? editable : true;
 
   // Calculate min/max dates from related fields
-  const { minDate, maxDate } = useMemo(() => {
-    let minDate: Date | undefined = undefined;
-    let maxDate: Date | undefined = undefined;
-
-    if (field.minDateKey && allValues) {
-      const minDateKey = field.minDateKey.replace(/^\$/, '');
-      const minDateField = allValues.find(
-        v => v.key?.toLowerCase() === minDateKey.toLowerCase()
-      );
-      
-      if (minDateField?.value) {
-        const _minDate = parseToDate(minDateField.value);
-        if (_minDate) {
-          minDate = normalizeDateBoundary(_minDate, 'min', field.type, minDateField.type);
-        }
-      }
-    }
-
-    if (field.maxDateKey && allValues) {
-      const maxDateKey = field.maxDateKey.replace(/^\$/, '');
-      const maxDateField = allValues.find(
-        v => v.key?.toLowerCase() === maxDateKey.toLowerCase()
-      );
-      
-      if (maxDateField?.value) {
-        const _maxDate = parseToDate(maxDateField.value);
-        if (_maxDate) {
-          maxDate = normalizeDateBoundary(_maxDate, 'max', field.type, maxDateField.type);
-        }
-      }
-    }
-
-    return { minDate, maxDate };
-  }, [field.minDateKey, field.maxDateKey, allValues]);
+  const { minDate, maxDate } = useMemo(
+    () => getDateLimits(field, allValues),
+    [field.minDateKey, field.maxDateKey, field.type, allValues]
+  );
 
   // Get validation errors
   const getErrors = useCallback(
-    (dateValue: string | null): string[] => {
-      const errors: string[] = [];
-      
-      if (!dateValue) return errors;
-      
-      const date = parseToDate(dateValue);
-      if (!date) return errors;
-      
-      const dateFormat = field.type === 'date' ? 'LL' : 'LLL';
-
-      if (minDate && date.getTime() < minDate.getTime()) {
-        errors.push(
-          `Date should be on or after the min date: ${moment(minDate).format(dateFormat)}`
-        );
-      }
-
-      if (maxDate && date.getTime() > maxDate.getTime()) {
-        errors.push(
-          `Date should be on or before the max date: ${moment(maxDate).format(dateFormat)}`
-        );
-      }
-
-      return errors;
-    },
+    (dateValue: string | null): string[] => getDateLimitErrors(dateValue, field.type, { minDate, maxDate }),
     [field.type, minDate, maxDate]
   );
 
@@ -197,6 +98,16 @@ export function DateField({
     field.label,
     onChange,
   ]);
+
+  // Keep the stored error in step with the min/max dates (NEOAPP-1615). The form only blocks on a stored error,
+  // and picking a date is not the only way a date gets here: a default (date_now…) is filled in without a pick,
+  // and the date a min/max key points to (e.g. Date of Birth) may be entered or changed after this one.
+  const entryError = entryValue?.error || null;
+  useEffect(() => {
+    if (!conditionMet) return;
+    const error = getErrors(entryValue?.value || null)[0] || null;
+    if (error !== entryError) onChange({ error });
+  }, [conditionMet, entryValue?.value, entryError, getErrors, onChange]);
 
   // Set mounted flag
   useEffect(() => {
