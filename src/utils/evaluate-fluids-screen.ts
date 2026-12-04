@@ -78,25 +78,26 @@ export function evaluateFluidsScreen({
             const conditionMet = resolveCondition(condition);
 
             const weights = weightKeys.map(key => (entriesKeyVal[key] || [])[0])
-                .filter(n => (n !== undefined) || (n !== null) || (n !== ''))
+                .filter(n => n !== undefined && n !== null && `${n}`.trim() !== '')
                 .map(n => Number(n))
-                .filter(n => !isNaN(n));
+                .filter(n => Number.isFinite(n) && n > 0);
 
             const weight: number | null = !weights.length ? null : Math.max(...weights);
             // let weight: number | null = (entriesKeyVal[weightKey] || [])[0];
             // weight = weight === null ? null : (isNaN(Number(weight)) ? null : Number(weight));
 
             const ages = ageKeys.map(key => (entriesKeyVal[key] || [])[0])
-                .filter(n => (n !== undefined) || (n !== null) || (n !== ''))
+                .filter(n => n !== undefined && n !== null && `${n}`.trim() !== '')
                 .map(n => Number(n))
-                .filter(n => !isNaN(n));
+                .filter(n => Number.isFinite(n));
 
             const age: number | null = !ages.length ? null : Math.max(...ages);
             // let age: number | null = (entriesKeyVal[ageKey] || [])[0];
             // age = age === null ? null : (isNaN(Number(age)) ? null : Number(age));
 
             let gestation: number | null = (entriesKeyVal[gestationKey] || [])[0];
-            gestation = gestation === null ? null : (isNaN(Number(gestation)) ? null : Number(gestation));
+            gestation = gestation === null || gestation === undefined || `${gestation}`.trim() === ''
+                ? null : (Number.isFinite(Number(gestation)) ? Number(gestation) : null);
 
             return {
                 ...d,

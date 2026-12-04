@@ -1,4 +1,4 @@
-import React, { useState, useMemo, useCallback } from 'react';
+import React, { useState, useMemo, useCallback, useEffect } from 'react';
 import { Alert } from 'react-native';
 
 import { useScriptContext } from '@/src/contexts/script';
@@ -41,6 +41,9 @@ export function TypeDrugs({ entry }: TypeDrugsProps) {
     }, [activeScreen, activeScreenEntry]);
 
     const [values, setValues] = useState<types.ScreenEntryValue[]>(entry?.values || []);
+    useEffect(() => {
+        setValues(entry?.values || []);
+    }, [entry]);
     const [currentDrug, setCurrentDrug] = useState<null | { 
         key: string; 
         other?: boolean;
