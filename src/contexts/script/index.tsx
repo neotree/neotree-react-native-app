@@ -19,6 +19,7 @@ import { defaultPreferences } from '@/src/constants';
 import { Theme, Text, Box, Modal, Radio, useTheme } from '@/src/components';
 import { evaluateDrugsScreen } from '@/src/utils/evaluate-drugs-screen';
 import { evaluateFluidsScreen } from '@/src/utils/evaluate-fluids-screen';
+import { drugFluidAnswersMatch, entriesBefore, refreshDrugFluidAnswers } from '@/src/utils/drug-fluid-answers';
 import { buildOutcomeEntries } from '@/src/utils/outcome-collections';
 import { compileCondition, createBuildForm, flattenRepeatables, parseConditionString, sanitizeCondition } from '@/src/utils/condition-pipeline';
 import { evaluateExpression } from '@/src/utils/safe-eval';
@@ -252,6 +253,31 @@ function useScriptContextValue(props: ScriptContextProviderProps) {
     ) => compileCondition(_condition, _entries, { buildForm, configuration }),
         [buildForm, configuration]);
 
+    // Work out which drugs or fluids a Drugs/Fluids screen offers, and their amounts, from the screens before it only
+    // (NEOAPP-1617). Its conditions are compiled against those same entries, not the whole session, so going back to
+    // the screen and the check at the end both give what the screen gave when it was first shown.
+    const evaluateDrugFluidScreen = useCallback((screen: any, screenIndex: number) => {
+        const prior = entriesBefore(entries, screenIndex);
+        const priorBuildForm = createBuildForm({
+            entries: prior,
+            outcomeEntries: buildOutcomeEntries(prior),
+            eligibilityAutoFillValues,
+            nuidSearchForm,
+        });
+        const evaluate = screen?.type === 'fluids' ? evaluateFluidsScreen : evaluateDrugsScreen;
+        return evaluate({
+            entries: prior,
+            drugsLibrary,
+            screen,
+            scriptType: script?.data?.type,
+            evaluateCondition: (condition) => evaluateCondition(
+                compileCondition(condition, [], { buildForm: priorBuildForm, configuration }),
+                false,
+                condition,
+            ),
+        });
+    }, [entries, drugsLibrary, script, eligibilityAutoFillValues, nuidSearchForm, configuration, evaluateCondition]);
+
     const getScreen = useCallback((opts?: { direction?: 'next' | 'back', index?: number; }) => {
         const { index: i, direction: d } = { ...opts };
         const direction = (d && ['next', 'back'].includes(d)) ? d : null;
@@ -299,13 +325,7 @@ function useScriptContextValue(props: ScriptContextProviderProps) {
             let screen = screens[index];
 
             if (screen?.type === 'drugs') {
-                const s = evaluateDrugsScreen({
-                    entries: entries,
-                    drugsLibrary,
-                    screen,
-                    scriptType: script?.data?.type,
-                    evaluateCondition: (condition) => evaluateCondition(parseCondition(condition), false, condition),
-                });
+                const s = evaluateDrugFluidScreen(screen, index);
 
                 screen = s;
     
@@ -321,13 +341,7 @@ function useScriptContextValue(props: ScriptContextProviderProps) {
             }
 
             if (screen?.type === 'fluids') {
-                const s = evaluateFluidsScreen({
-                    entries: entries,
-                    drugsLibrary,
-                    screen,
-                    scriptType: script?.data?.type,
-                    evaluateCondition: (condition) => evaluateCondition(parseCondition(condition), false, condition),
-                });
+                const s = evaluateDrugFluidScreen(screen, index);
 
                 screen = s;
     
@@ -401,6 +415,7 @@ function useScriptContextValue(props: ScriptContextProviderProps) {
         eligibilityAutoFillValues,
         evaluateCondition, 
         parseCondition,
+        evaluateDrugFluidScreen,
     ]);
 
     const getLastScreen = useCallback(() => {
@@ -414,13 +429,7 @@ function useScriptContextValue(props: ScriptContextProviderProps) {
             let lastScreen = lastScreenIndex >= screens.length ? null : screens[lastScreenIndex];
 
             if (lastScreen?.type === 'drugs') {
-                const s = evaluateDrugsScreen({
-                    entries: entries,
-                    drugsLibrary,
-                    screen: lastScreen,
-                    scriptType: script?.data?.type,
-                    evaluateCondition: (condition) => evaluateCondition(parseCondition(condition), false, condition),
-                });
+                const s = evaluateDrugFluidScreen(lastScreen, lastScreenIndex);
 
                 lastScreen = s;
                 
@@ -431,13 +440,7 @@ function useScriptContextValue(props: ScriptContextProviderProps) {
             }
 
             if (lastScreen?.type === 'fluids') {
-                const s = evaluateFluidsScreen({
-                    entries: entries,
-                    drugsLibrary,
-                    screen: lastScreen,
-                    scriptType: script?.data?.type,
-                    evaluateCondition: (condition) => evaluateCondition(parseCondition(condition), false, condition),
-                });
+                const s = evaluateDrugFluidScreen(lastScreen, lastScreenIndex);
 
                 lastScreen = s;
     
@@ -471,7 +474,7 @@ function useScriptContextValue(props: ScriptContextProviderProps) {
         };
     
         return getLastScreen(activeScreenIndex) || activeScreen;
-    }, [entries, drugsLibrary, activeScreen, activeScreenIndex, screens, evaluateCondition, parseCondition]);
+    }, [entries, drugsLibrary, activeScreen, activeScreenIndex, screens, evaluateCondition, parseCondition, evaluateDrugFluidScreen]);
 
     const getSuggestedDiagnoses = useCallback(() => {
         // const edlizSummary = entries.find(e => `${e.screen?.type || ''}`.includes('edliz_summary_table'));
@@ -868,12 +871,68 @@ function useScriptContextValue(props: ScriptContextProviderProps) {
         return (s?.data?.metadata?.items || []);
     }, [screens]);
 
+    // Drugs and Fluids answers whose amounts no longer match the baby's details (NEOAPP-1617). The screens refresh
+    // their saved answers when opened, but a screen can be passed without being opened: the review screen sends the
+    // user back to correct the weight and then returns straight to the end.
+    const findStaleDrugFluidEntries = useCallback(() => {
+        const stale: { entry: types.ScreenEntry; noLongerOffered: boolean; }[] = [];
+
+        entries.forEach(entry => {
+            const type = entry?.screen?.type;
+            if ((type !== 'drugs') && (type !== 'fluids')) return;
+
+            const screenIndex = screens.findIndex(s => `${s.id}` === `${entry.screen.id}`);
+            const screen = screens[screenIndex];
+            if (!screen) return;
+
+            // Worked out the same way as when navigating to the screen, so this agrees with what the screen shows.
+            const evaluated = evaluateDrugFluidScreen(screen, screenIndex);
+            const items = (type === 'drugs' ? evaluated.data?.metadata?.drugs : evaluated.data?.metadata?.fluids) || [];
+            const refreshed = refreshDrugFluidAnswers(
+                type === 'drugs' ? 'drug' : 'fluid',
+                entry.values || [],
+                items,
+                screen.data?.printable !== false,
+            );
+
+            if (!refreshed.complete || !drugFluidAnswersMatch(entry.values || [], refreshed.values)) {
+                stale.push({ entry, noLongerOffered: !items.length, });
+            }
+        });
+
+        return stale;
+    }, [entries, screens, evaluateDrugFluidScreen]);
+
     const handleReviewNoPress = useCallback(async () => {
+        const staleDrugFluidEntries = findStaleDrugFluidEntries();
+        if (staleDrugFluidEntries.length) {
+            // Nothing applies to this baby any more: the screen will be skipped, so remove the old answers.
+            const removed = staleDrugFluidEntries.filter(s => s.noLongerOffered);
+            if (removed.length) {
+                const removedIds = removed.map(s => `${s.entry.screen.id}`);
+                setEntries(prev => prev.filter(e => !removedIds.includes(`${e.screen.id}`)));
+            }
+
+            const toAnswer = staleDrugFluidEntries.filter(s => !s.noLongerOffered);
+            const titleOf = (s: typeof staleDrugFluidEntries[number]) => `"${s.entry.screen?.title || 'Drugs/Fluids'}"`;
+
+            setReview(false);
+            Alert.alert(
+                'Drugs and fluids need checking',
+                [
+                    ...toAnswer.map(s => `${titleOf(s)} was answered before the baby's details (such as weight) changed, so its amounts are out of date. Go back to that screen and check it again.`),
+                    ...(removed.length ? [`The advice on ${removed.map(titleOf).join(', ')} no longer applies to this baby and has been removed.`] : []),
+                    ...(toAnswer.length ? [] : ['Press Next again to finish.']),
+                ].join('\n\n'),
+            );
+            return;
+        }
+
         const summary = await createSummaryAndSaveSession({ completed: true });
         setShouldReview(false);
         setReview(false);
         setSummary(summary);
-    }, [createSummaryAndSaveSession]);
+    }, [createSummaryAndSaveSession, findStaleDrugFluidEntries]);
 
     const goNext = useCallback(async () => {
         await new Promise((resolve) => {
