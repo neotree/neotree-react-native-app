@@ -23,7 +23,7 @@ import { defaultPreferences } from '@/src/constants';
 import { Theme, Text, Box, Modal, Radio, useTheme } from '@/src/components';
 import { evaluateDrugsScreen } from '@/src/utils/evaluate-drugs-screen';
 import { evaluateFluidsScreen } from '@/src/utils/evaluate-fluids-screen';
-import { findStaleTreatmentScreenIds, withoutStaleTreatmentEntries } from '@/src/utils/stale-treatment-answers';
+import { findTreatmentRevalidation, withoutStaleTreatmentEntries } from '@/src/utils/stale-treatment-answers';
 import { buildOutcomeEntries } from '@/src/utils/outcome-collections';
 import { compileCondition, createBuildForm, flattenRepeatables, parseConditionString, sanitizeCondition } from '@/src/utils/condition-pipeline';
 import { evaluateExpression } from '@/src/utils/safe-eval';
@@ -156,6 +156,9 @@ function useScriptContextValue(props: ScriptContextProviderProps) {
     const [cachedEntries, setCachedEntries] = useState<types.ScreenEntry[]>(route.params?.session?.data?.form || []);
     const [treatmentValidationVersion, requestTreatmentValidation] = useState(0);
     const lastTreatmentValidationVersion = useRef(0);
+    // Drugs/Fluids screens whose answers were discarded because the inputs changed and
+    // that still have advice to confirm. Used to send the user back from the review page.
+    const pendingTreatmentScreenIds = useRef<Set<string>>(new Set());
     const hasTreatmentAnswer = useMemo(() => cachedEntries.some(entry =>
         entry.screen?.type === 'drugs' || entry.screen?.type === 'fluids'
     ), [cachedEntries]);
@@ -268,7 +271,7 @@ function useScriptContextValue(props: ScriptContextProviderProps) {
         if (!screens.length || !drugsLibrary.length) return;
         lastTreatmentValidationVersion.current = treatmentValidationVersion;
 
-        const staleIds = findStaleTreatmentScreenIds({
+        const { stale: staleIds, needsReconfirmation } = findTreatmentRevalidation({
             entries,
             cachedEntries,
             screens,
@@ -278,9 +281,25 @@ function useScriptContextValue(props: ScriptContextProviderProps) {
         });
         if (!staleIds.size) return;
 
+        needsReconfirmation.forEach(id => pendingTreatmentScreenIds.current.add(id));
+        staleIds.forEach(id => {
+            if (!needsReconfirmation.has(id)) pendingTreatmentScreenIds.current.delete(id);
+        });
+
         setEntries(current => withoutStaleTreatmentEntries(current, staleIds));
         setCachedEntries(current => withoutStaleTreatmentEntries(current, staleIds));
+
+        Alert.alert(
+            needsReconfirmation.size ? 'Drugs and fluids need review' : 'Drugs and fluids removed',
+            needsReconfirmation.size
+                ? 'You changed information that affects the suggested drugs or fluids. Please review and confirm them again.'
+                : 'You changed information so that the drugs or fluids you had chosen no longer apply. They have been removed.',
+        );
     }, [treatmentValidationVersion, entries, cachedEntries, screens, drugsLibrary, script, evaluateCondition, parseCondition]);
+
+    useEffect(() => {
+        if (activeScreen?.id !== undefined) pendingTreatmentScreenIds.current.delete(`${activeScreen.id}`);
+    }, [activeScreen?.id]);
 
     const getScreen = useCallback((opts?: { direction?: 'next' | 'back', index?: number; }) => {
         const { index: i, direction: d } = { ...opts };
@@ -942,10 +961,16 @@ function useScriptContextValue(props: ScriptContextProviderProps) {
         } else {
             if (nextScreen) {
                 if (activeScreen.review) {
+                    // If editing from the review page discarded a Drugs/Fluids answer, take the
+                    // user back to it instead of straight to the end, so it is never skipped.
+                    const pendingIndex = screens.findIndex(s => pendingTreatmentScreenIds.current.has(`${s.id}`));
+                    const pendingScreen = pendingIndex >= 0 ? screens[pendingIndex] : null;
+                    const target = pendingScreen || lastPage;
+                    const targetIndex = pendingScreen ? pendingIndex : lastPageIndex;
                     setRefresh(true)
                     setReview(false)
-                    setActiveScreenIndex(lastPageIndex);
-                    const returnPage = { ...lastPage, review: false };
+                    setActiveScreenIndex(targetIndex);
+                    const returnPage = { ...target, review: !!pendingScreen };
                     const evaluatedReturnPage = returnPage.type === 'drugs'
                         ? evaluateDrugsScreen({
                             entries, drugsLibrary, screen: returnPage, scriptType: script?.data?.type,
@@ -958,7 +983,7 @@ function useScriptContextValue(props: ScriptContextProviderProps) {
                             })
                             : returnPage;
                     setActiveScreen(evaluatedReturnPage);
-                    setEntry(cachedEntries.filter(e => `${e.screenIndex}` === `${lastPageIndex}`)[0]);
+                    setEntry(cachedEntries.filter(e => `${e.screenIndex}` === `${targetIndex}`)[0]);
                     setTimeout(() => setRefresh(false), 2);
                     saveSession();
 
@@ -986,7 +1011,7 @@ function useScriptContextValue(props: ScriptContextProviderProps) {
                 );
             }
         }
-    }, [activeScreen, navigation, handleReviewNoPress, getLastScreen, getScreen, lastPage, lastPageIndex, cachedEntries, entries, drugsLibrary, script, evaluateCondition, parseCondition, setEntry, saveSession]);
+    }, [activeScreen, navigation, handleReviewNoPress, getLastScreen, getScreen, screens, lastPage, lastPageIndex, cachedEntries, entries, drugsLibrary, script, evaluateCondition, parseCondition, setEntry, saveSession]);
 
     const goBack = useCallback(async () => {
         const loadingScreenState = activeScreenIndex > 0;

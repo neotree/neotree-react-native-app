@@ -5,10 +5,15 @@ import { evaluateFluidsScreen } from './evaluate-fluids-screen';
 type TreatmentType = 'drugs' | 'fluids';
 type CalculatedAdvice = DrugsLibraryItem & { weight?: number | null; age?: number | null; gestation?: number | null };
 
+// What the clinician is shown and signs off on. Weight is included because the dose is
+// derived from it (a changed weight can round to the same amount). Age and gestation are
+// deliberately left out: they only decide which rule applies, and when the rule changes
+// the key, drug, dose or frequency changes with it. Comparing them would make clinicians
+// re-confirm advice that is identical.
 const adviceFields = [
     'id', 'itemId', 'key', 'drug', 'dosage', 'drugUnit', 'administrationFrequency',
     'routeOfAdministration', 'dosageText', 'managementText', 'hourlyDosage', 'hourlyFeed',
-    'weight', 'age', 'gestation',
+    'weight',
 ] as const;
 
 function answerMatchesAdvice(answer: ScreenEntryValue, advice: CalculatedAdvice): boolean {
@@ -17,8 +22,24 @@ function answerMatchesAdvice(answer: ScreenEntryValue, advice: CalculatedAdvice)
     return adviceFields.every(field => saved[field] === advice[field]);
 }
 
+export type TreatmentRevalidation = {
+    /** Screens whose saved answers no longer match the current advice. */
+    stale: Set<string>;
+    /** The subset that still has advice to show, so the clinician must confirm it again. */
+    needsReconfirmation: Set<string>;
+};
+
 /** Return only treatment screen ids whose saved answers differ from current advice. */
-export function findStaleTreatmentScreenIds({
+export function findStaleTreatmentScreenIds(params: Parameters<typeof findTreatmentRevalidation>[0]): Set<string> {
+    return findTreatmentRevalidation(params).stale;
+}
+
+/**
+ * Like findStaleTreatmentScreenIds, but also says which stale screens still have advice
+ * to show. A screen whose advice is now empty (for example the diagnosis was removed) has
+ * nothing left to confirm, so it should be dropped without sending anyone back to it.
+ */
+export function findTreatmentRevalidation({
     entries,
     cachedEntries,
     screens,
@@ -32,8 +53,9 @@ export function findStaleTreatmentScreenIds({
     drugsLibrary: DrugsLibraryItem[];
     scriptType?: string;
     evaluateCondition: (condition: string) => boolean;
-}): Set<string> {
+}): TreatmentRevalidation {
     const stale = new Set<string>();
+    const needsReconfirmation = new Set<string>();
     const candidates = new Map<string, ScreenEntry>();
     for (const entry of [...cachedEntries, ...entries]) {
         if (entry.screen?.type === 'drugs' || entry.screen?.type === 'fluids') {
@@ -41,7 +63,7 @@ export function findStaleTreatmentScreenIds({
         }
     }
 
-    if (!candidates.size) return stale;
+    if (!candidates.size) return { stale, needsReconfirmation };
 
     for (const [screenId, entry] of candidates) {
         const screen = screens.find(s => `${s.id}` === screenId);
@@ -62,9 +84,10 @@ export function findStaleTreatmentScreenIds({
         if (!advice || answers.length !== advice.length ||
             advice.some(item => !answers.some(answer => answerMatchesAdvice(answer, item)))) {
             stale.add(screenId);
+            if (advice?.length) needsReconfirmation.add(screenId);
         }
     }
-    return stale;
+    return { stale, needsReconfirmation };
 }
 
 export function withoutStaleTreatmentEntries(entries: ScreenEntry[], staleIds: Set<string>): ScreenEntry[] {
