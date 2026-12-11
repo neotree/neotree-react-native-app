@@ -11,6 +11,8 @@
     "lint": "expo lint",
     "test": "tsx --test scripts/tests/*.test.ts",
     "typecheck": "tsc --noEmit",
+    "precheck": "bash scripts/precheck.sh",
+    "hooks:install": "git config core.hooksPath .githooks",
     "ci:prepare": "patch-package && node scripts/ci-config.js",
     "build:demo": "NODE_ENV=production NEOTREE_BUILD_TYPE=demo eas build --platform android --profile demo",
     "build:stage": "NODE_ENV=production NEOTREE_BUILD_TYPE=stage eas build --platform android --profile stage --clear-cache",
