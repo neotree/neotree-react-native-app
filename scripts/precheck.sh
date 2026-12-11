@@ -21,9 +21,15 @@ else
   echo "SKIPPED: osv-scanner not installed (https://google.github.io/osv-scanner/installation/)"
 fi
 
-echo "==> 5/5 Secrets"
+echo "==> 5/5 Secrets (commits not yet on the base branch, like CI; older history is not rescanned)"
 if command -v gitleaks >/dev/null; then
-  gitleaks detect --no-banner --redact || fail=1
+  base=""
+  for ref in "${PRECHECK_BASE:-}" origin/stage origin/master; do
+    [ -n "$ref" ] && git rev-parse --verify -q "$ref" >/dev/null && { base="$ref"; break; }
+  done
+  [ -n "$base" ] || { echo "No base branch found (set PRECHECK_BASE)"; fail=1; }
+  [ -z "$base" ] || gitleaks detect --no-banner --redact --gitleaks-ignore-path security/gitleaks-ignore.txt \
+    --log-opts="$base..HEAD" || fail=1
 else
   echo "SKIPPED: gitleaks not installed"
 fi
