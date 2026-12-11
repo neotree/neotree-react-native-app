@@ -1,4 +1,4 @@
-import React, { useState, useMemo, useCallback } from 'react';
+import React, { useState, useMemo, useCallback, useEffect } from 'react';
 import { Alert } from 'react-native';
 
 import { useScriptContext } from '@/src/contexts/script';
@@ -36,6 +36,9 @@ export function TypeFluids({ entry }: TypeFluidsProps) {
     }, [activeScreen]);
 
     const [values, setValues] = useState<types.ScreenEntryValue[]>(entry?.values || []);
+    useEffect(() => {
+        setValues(entry?.values || []);
+    }, [entry]);
     const [currentDrug, setCurrentDrug] = useState<null | { 
         key: string; 
         other?: boolean;

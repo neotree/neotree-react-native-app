@@ -4,6 +4,7 @@ import {
     useState,
     useMemo,
     useCallback,
+    useEffect,
     useRef,
 } from "react";
 import { type TextProps, Alert, View, TouchableOpacity, Platform } from 'react-native';
@@ -22,6 +23,7 @@ import { defaultPreferences } from '@/src/constants';
 import { Theme, Text, Box, Modal, Radio, useTheme } from '@/src/components';
 import { evaluateDrugsScreen } from '@/src/utils/evaluate-drugs-screen';
 import { evaluateFluidsScreen } from '@/src/utils/evaluate-fluids-screen';
+import { findStaleTreatmentScreenIds, withoutStaleTreatmentEntries } from '@/src/utils/stale-treatment-answers';
 import { buildOutcomeEntries } from '@/src/utils/outcome-collections';
 import { compileCondition, createBuildForm, flattenRepeatables, parseConditionString, sanitizeCondition } from '@/src/utils/condition-pipeline';
 import { evaluateExpression } from '@/src/utils/safe-eval';
@@ -152,6 +154,11 @@ function useScriptContextValue(props: ScriptContextProviderProps) {
 
     const [entries, setEntries] = useState<types.ScreenEntry[]>(route.params?.session?.data?.form || []);
     const [cachedEntries, setCachedEntries] = useState<types.ScreenEntry[]>(route.params?.session?.data?.form || []);
+    const [treatmentValidationVersion, requestTreatmentValidation] = useState(0);
+    const lastTreatmentValidationVersion = useRef(0);
+    const hasTreatmentAnswer = useMemo(() => cachedEntries.some(entry =>
+        entry.screen?.type === 'drugs' || entry.screen?.type === 'fluids'
+    ), [cachedEntries]);
 
     const setCacheEntry = useCallback((entry: types.ScreenEntry) => !entry ? null : setCachedEntries(entries => {
         const isAlreadyEntered = entries.map(e => e.screen.id).includes(entry.screen.id);
@@ -255,6 +262,25 @@ function useScriptContextValue(props: ScriptContextProviderProps) {
         _entries: ({ values: types.ScreenEntry['values'], screen?: types.ScreenEntry['screen'] })[] = []
     ) => compileCondition(_condition, _entries, { buildForm, configuration }),
         [buildForm, configuration]);
+
+    useEffect(() => {
+        if (lastTreatmentValidationVersion.current === treatmentValidationVersion) return;
+        if (!screens.length || !drugsLibrary.length) return;
+        lastTreatmentValidationVersion.current = treatmentValidationVersion;
+
+        const staleIds = findStaleTreatmentScreenIds({
+            entries,
+            cachedEntries,
+            screens,
+            drugsLibrary,
+            scriptType: script?.data?.type,
+            evaluateCondition: condition => evaluateCondition(parseCondition(condition), false, condition),
+        });
+        if (!staleIds.size) return;
+
+        setEntries(current => withoutStaleTreatmentEntries(current, staleIds));
+        setCachedEntries(current => withoutStaleTreatmentEntries(current, staleIds));
+    }, [treatmentValidationVersion, entries, cachedEntries, screens, drugsLibrary, script, evaluateCondition, parseCondition]);
 
     const getScreen = useCallback((opts?: { direction?: 'next' | 'back', index?: number; }) => {
         const { index: i, direction: d } = { ...opts };
@@ -919,8 +945,19 @@ function useScriptContextValue(props: ScriptContextProviderProps) {
                     setRefresh(true)
                     setReview(false)
                     setActiveScreenIndex(lastPageIndex);
-                    lastPage.review = false
-                    setActiveScreen(lastPage);
+                    const returnPage = { ...lastPage, review: false };
+                    const evaluatedReturnPage = returnPage.type === 'drugs'
+                        ? evaluateDrugsScreen({
+                            entries, drugsLibrary, screen: returnPage, scriptType: script?.data?.type,
+                            evaluateCondition: condition => evaluateCondition(parseCondition(condition), false, condition),
+                        })
+                        : returnPage.type === 'fluids'
+                            ? evaluateFluidsScreen({
+                                entries, drugsLibrary, screen: returnPage, scriptType: script?.data?.type,
+                                evaluateCondition: condition => evaluateCondition(parseCondition(condition), false, condition),
+                            })
+                            : returnPage;
+                    setActiveScreen(evaluatedReturnPage);
                     setEntry(cachedEntries.filter(e => `${e.screenIndex}` === `${lastPageIndex}`)[0]);
                     setTimeout(() => setRefresh(false), 2);
                     saveSession();
@@ -949,7 +986,7 @@ function useScriptContextValue(props: ScriptContextProviderProps) {
                 );
             }
         }
-    }, [activeScreen, navigation, handleReviewNoPress, getLastScreen, getScreen]);
+    }, [activeScreen, navigation, handleReviewNoPress, getLastScreen, getScreen, lastPage, lastPageIndex, cachedEntries, entries, drugsLibrary, script, evaluateCondition, parseCondition, setEntry, saveSession]);
 
     const goBack = useCallback(async () => {
         const loadingScreenState = activeScreenIndex > 0;
@@ -1153,6 +1190,10 @@ function useScriptContextValue(props: ScriptContextProviderProps) {
         // }));	
 
 
+        if (hasTreatmentAnswer && activeScreen.type !== 'drugs' && activeScreen.type !== 'fluids') {
+            requestTreatmentValidation(version => version + 1);
+        }
+
         if (values) {
             const screenMeta = activeScreen.data.metadata;
             setEntry({
@@ -1193,7 +1234,7 @@ function useScriptContextValue(props: ScriptContextProviderProps) {
         } else {
             removeEntry(activeScreen.id,);
         }
-    }, [activeScreen, activeScreenIndex, removeEntry, setEntries]);
+    }, [activeScreen, activeScreenIndex, hasTreatmentAnswer, removeEntry, setEntries]);
 
     const init = useCallback(async () => {
         const app = await api.getApplication();

@@ -124,6 +124,7 @@ export function ScreenType({ searchVal }: ScreenTypeProps) {
 
 				let node = !Component ? null : (
 					<Component 
+						key={activeScreen.type === 'drugs' || activeScreen.type === 'fluids' ? activeScreen.id : undefined}
 						searchVal={searchVal} 
 						entry={entries.filter(e => {
 							return e.screen.screen_id === activeScreen.screen_id;
