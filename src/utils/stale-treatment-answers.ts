@@ -22,10 +22,29 @@ function answerMatchesAdvice(answer: ScreenEntryValue, advice: CalculatedAdvice)
     return adviceFields.every(field => saved[field] === advice[field]);
 }
 
+/**
+ * Whether a screen's own `condition` is met. A multi-line condition is a list of
+ * conditions that must all hold. This is the rule getScreen uses to decide if a screen
+ * is shown, so anything that sends the user to a screen must apply it too.
+ */
+export function isScreenConditionMet(
+    condition: string | undefined | null,
+    evaluateCondition: (condition: string) => boolean,
+): boolean {
+    if (!condition) return true;
+    const lines = condition.split('\n').map(c => c.trim()).filter(c => c);
+    if (lines.length > 1) return lines.every(c => evaluateCondition(c));
+    return evaluateCondition(condition);
+}
+
 export type TreatmentRevalidation = {
     /** Screens whose saved answers no longer match the current advice. */
     stale: Set<string>;
-    /** The subset that still has advice to show, so the clinician must confirm it again. */
+    /**
+     * The subset that still has advice to show and whose screen is still applicable, so the
+     * clinician must confirm it again. A screen whose condition no longer holds is only
+     * dropped, because the user would never be shown it.
+     */
     needsReconfirmation: Set<string>;
 };
 
@@ -84,7 +103,9 @@ export function findTreatmentRevalidation({
         if (!advice || answers.length !== advice.length ||
             advice.some(item => !answers.some(answer => answerMatchesAdvice(answer, item)))) {
             stale.add(screenId);
-            if (advice?.length) needsReconfirmation.add(screenId);
+            if (advice?.length && isScreenConditionMet(screen.data?.condition, evaluateCondition)) {
+                needsReconfirmation.add(screenId);
+            }
         }
     }
     return { stale, needsReconfirmation };

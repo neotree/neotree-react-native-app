@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { findTreatmentRevalidation } from '../../src/utils/stale-treatment-answers';
+import { findTreatmentRevalidation, isScreenConditionMet } from '../../src/utils/stale-treatment-answers';
 import { evaluateDrugsScreen } from '../../src/utils/evaluate-drugs-screen';
 import { evaluateFluidsScreen } from '../../src/utils/evaluate-fluids-screen';
 import { evaluateExpression } from '../../src/utils/safe-eval';
@@ -121,4 +121,32 @@ test('a feeding answer that swaps the fluid is flagged, and one that removes it 
     const none = revalidate('fluids', feeds, { ...feeds, answers: { COIF: 'X' } });
     assert.ok(none.stale.has(screenId('fluids')));
     assert.equal(none.needsReconfirmation.size, 0);
+});
+
+test('a stale screen whose own condition no longer holds is dropped, not sent back to', () => {
+    // The drugs screen is only shown when COIF = 'Y' (the screen's own condition, not a drug's).
+    const gated = { ...drugScreen, data: { ...drugScreen.data, condition: "$COIF = 'Y'" } } as unknown as Screen;
+    const run = (after: Patient) => {
+        const all = [...entries(after), answered('drugs', base)];
+        return findTreatmentRevalidation({
+            entries: all, cachedEntries: all, screens: [gated, fluidScreen], drugsLibrary: library,
+            scriptType: 'admission', evaluateCondition: condition(after),
+        });
+    };
+    const applicable = run({ ...base, dx: ['SP'], answers: { COIF: 'Y' } });
+    assert.ok(applicable.needsReconfirmation.has(screenId('drugs')));
+    const notApplicable = run({ ...base, dx: ['SP'], answers: { COIF: 'N' } });
+    assert.ok(notApplicable.stale.has(screenId('drugs')), 'the outdated answer is still discarded');
+    assert.equal(notApplicable.needsReconfirmation.size, 0, 'but the user is not sent to a screen that would not show');
+});
+
+test('isScreenConditionMet: no condition always holds, several lines must all hold', () => {
+    const answers: Record<string, boolean> = { a: true, b: false };
+    const evaluate = (c: string) => answers[c] ?? false;
+    assert.equal(isScreenConditionMet('', evaluate), true);
+    assert.equal(isScreenConditionMet(undefined, evaluate), true);
+    assert.equal(isScreenConditionMet('a', evaluate), true);
+    assert.equal(isScreenConditionMet('b', evaluate), false);
+    assert.equal(isScreenConditionMet('a\n  a  \n', evaluate), true);
+    assert.equal(isScreenConditionMet('a\nb', evaluate), false);
 });

@@ -11,12 +11,21 @@ if grep -rnE '(^|[^A-Za-z_.])eval\(|new Function\(' src scripts --include=*.ts -
   echo "BLOCKED: dynamic code execution found (use src/utils/safe-eval.ts)"; fail=1
 fi
 
-echo "==> 2/5 Unit tests";  yarn -s test >/dev/null || { yarn -s test | tail -30; fail=1; }
-echo "==> 3/5 Type check";  yarn -s typecheck >/dev/null || { yarn -s typecheck | tail -30; fail=1; }
+# Capture each command's output once so a failure is reported without re-running it, and
+# keep going afterwards so every problem is listed in one run instead of only the first.
+echo "==> 2/5 Unit tests"
+if ! out=$(yarn -s test 2>&1); then echo "$out" | tail -30; fail=1; fi
 
-echo "==> 4/5 Dependency vulnerabilities (OSV, blocks at CVSS >= 9.0)"
+echo "==> 3/5 Type check"
+if ! out=$(yarn -s typecheck 2>&1); then echo "$out" | tail -30; fail=1; fi
+
+# Advisory only. CI blocks on CVSS >= 9.0 (threshold set in the shared Security CI workflow),
+# but osv-scanner exits non-zero for any finding, so enforcing it here would block pushes that
+# CI accepts and push people towards --no-verify. CI stays the gate for this one.
+echo "==> 4/5 Dependency vulnerabilities (OSV, advisory: CI blocks at CVSS >= 9.0)"
 if command -v osv-scanner >/dev/null; then
-  osv-scanner scan --lockfile yarn.lock --format table || fail=1
+  osv-scanner scan --lockfile yarn.lock --format table \
+    || echo "WARNING: osv-scanner reported findings. Not blocking the push; CI blocks only at CVSS >= 9.0."
 else
   echo "SKIPPED: osv-scanner not installed (https://google.github.io/osv-scanner/installation/)"
 fi
