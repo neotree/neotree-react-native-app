@@ -3,6 +3,7 @@ import { test } from 'node:test';
 import { findTreatmentRevalidation } from '../../src/utils/stale-treatment-answers';
 import { evaluateDrugsScreen } from '../../src/utils/evaluate-drugs-screen';
 import { evaluateFluidsScreen } from '../../src/utils/evaluate-fluids-screen';
+import { evaluateExpression } from '../../src/utils/safe-eval';
 import type { DrugsLibraryItem, Screen, ScreenEntry } from '../../src/types';
 
 /**
@@ -51,8 +52,14 @@ function entries(p: Patient): ScreenEntry[] {
 function condition(p: Patient) {
     const kv: Record<string, any> = { birthweight: p.bw, age: p.age, gestation: p.ga };
     Object.entries(p.answers || {}).forEach(([k, v]) => { kv[k.toLowerCase()] = v; });
-    return (c: string) => !!new Function('kv', `return (${c.replace(/\$(\w+)/g, (_, n) => `kv[${JSON.stringify(n.toLowerCase())}]`)
-        .replace(/(?<![<>=!])=(?!=)/g, '==')});`)(kv);
+    // Substitute each $Key with its value as a literal, then use the app's restricted evaluator
+    // (no eval / new Function: the repository scanner blocks dynamic code execution).
+    return (c: string) => !!evaluateExpression(
+        c.replace(/\$(\w+)/g, (_, n) => {
+            const v = kv[n.toLowerCase()];
+            return v === undefined ? 'undefined' : JSON.stringify(v);
+        }).replace(/(?<![<>=!])=(?!=)/g, '=='),
+    );
 }
 function answered(kind: 'drugs' | 'fluids', p: Patient): ScreenEntry {
     const screen = kind === 'drugs' ? drugScreen : fluidScreen;
