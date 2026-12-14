@@ -15,7 +15,10 @@ export function NumberField({ field, onChange, conditionMet, entryValue, allValu
     const [value, setValue] = React.useState(entryValue?.value);
     const [error, setError] = React.useState('');
     const [calcFrom, setCalcFrom] = React.useState<types.ScreenEntryValue[]>([]);
-    const canEdit = repeatable?editable:true
+    // A calculated field (e.g. Downes' score total) is read-only unless Editable is switched on in the editor,
+    // so a typed value can never disagree with the scores it adds up. Other fields keep the old rule.
+    const isCalculated = !!`${field.calculation || ''}`.trim();
+    const canEdit = isCalculated && !field.editable ? false : (repeatable ? editable : true);
     
     const onValueChange = React.useCallback((_value: string | number) => {
         const value = `${_value}`;
