@@ -41,8 +41,12 @@ export function TypeDrugs({ entry }: TypeDrugsProps) {
     }, [activeScreen, activeScreenEntry]);
 
     const [values, setValues] = useState<types.ScreenEntryValue[]>(entry?.values || []);
+    // Keep local values in step with the saved entry, but never reset them when the entry
+    // disappears. Clearing one answer makes the screen incomplete, which removes the entry;
+    // resetting to [] there would wipe every other answer on the screen. The component is
+    // keyed by screen id, so a different screen always starts from its own entry.
     useEffect(() => {
-        setValues(entry?.values || []);
+        if (entry) setValues(entry.values || []);
     }, [entry]);
     const [currentDrug, setCurrentDrug] = useState<null | { 
         key: string; 
