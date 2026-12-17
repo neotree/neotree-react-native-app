@@ -5,6 +5,7 @@ import { useScriptContext } from '@/src/contexts/script';
 import { Box, Br, Card, Text, TextInput } from '../../../components';
 import * as types from '../../../types';
 import { getSelectionConflictMessage, getSelectionConflicts } from '@/src/utils/selection-rules';
+import { validateCustomFieldInput } from '@/src/utils/script-fields-and-items';
 
 type TypeMultiSelectProps = types.ScreenTypeProps & {
     
@@ -36,6 +37,8 @@ export function TypeMultiSelect({ searchVal }: TypeMultiSelectProps) {
     }), {}));
     const valueRef = useRef(value);
 
+    const [errors, setErrors] = React.useState<Record<string, undefined | string[]>>({});
+
     React.useEffect(() => {
         valueRef.current = value;
     }, [value]);
@@ -63,12 +66,22 @@ export function TypeMultiSelect({ searchVal }: TypeMultiSelectProps) {
             return item?.enterValueManually && !_value[key]?.value2?.trim();
         });
 
+        const errors: Record<string, undefined | string[]> = {};
+
 		const values = keys.reduce((acc: types.ScreenEntryValue[], key) => {
             const value2 = _value[key]?.value2;
             const item = metadata.items.filter((item: any) => (
                 (item.id === key) ||
                 (item.key === key)
             ))[0];
+
+            if (item.enterValueManually) {
+                errors[item.id] = validateCustomFieldInput(value2, {
+                    required: true,
+                    min: item.min,
+                    max: item.max,
+                });
+            }
             
             return [
                 ...acc,
@@ -88,8 +101,11 @@ export function TypeMultiSelect({ searchVal }: TypeMultiSelectProps) {
             ];
         }, []);
 
+        setErrors(errors);
+        const errs = Object.values(errors).filter(e => !!e?.length);
+
         // Only set entry values if validation passes (no items requiring manual entry are missing value2)
-        const entryValues = (!keys.length || hasInvalidSelection) ? undefined : [
+        const entryValues = (!!errs.length || !keys.length || hasInvalidSelection) ? undefined : [
 			{
                 printable,
 				value: values,
@@ -130,6 +146,8 @@ export function TypeMultiSelect({ searchVal }: TypeMultiSelectProps) {
             exclusive: item.exclusive,
             enterValueManually: item.enterValueManually,
             enterValueManuallyLabel: item.enterValueManuallyLabel,
+            min: item.min ? Number(item.min) : undefined,
+            max: item.max ? Number(item.max) : undefined,
             disabled: (() => {
                 const exclusive = metadata.items.reduce((acc: any, item: any) => {
                 if (item.exclusive) acc = item.id;
@@ -217,6 +235,7 @@ export function TypeMultiSelect({ searchVal }: TypeMultiSelectProps) {
                                     <TextInput
                                         label={manualLabel}
                                         value={_value.value2 || ''}
+                                        maxLength={o.max}                                        
                                         onChangeText={value2 => {
                                             const nextState = { ...value, [o.value]: { ..._value, value2 } };
                                             setValue(nextState);
@@ -225,8 +244,9 @@ export function TypeMultiSelect({ searchVal }: TypeMultiSelectProps) {
                                         onBlur={() => {
                                             scheduleValueSync(valueRef.current, true);
                                         }}
-                                        errors={!_value.value2?.trim() ? ['This field is required'] : undefined}
+                                        errors={errors[o.value]}
                                     />
+                                    {!!o.max && <Text variant="caption" color="textSecondary">{`max characters: ${o.max}`}</Text>}
                                 </Box>
                             </>
                         )}

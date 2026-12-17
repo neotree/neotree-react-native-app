@@ -1,7 +1,7 @@
 import React, { useMemo } from 'react';
 
-import { parseFieldItems, parseFieldValues } from '@/src/utils/script-fields-and-items';
-import { Box, Br, Dropdown, TextInput } from '../../../../components';
+import { parseFieldItems, parseFieldValues, validateCustomFieldInput } from '@/src/utils/script-fields-and-items';
+import { Box, Br, Dropdown, TextInput, Text } from '../../../../components';
 import * as types from '../../../../types';
 
 type DropDownFieldProps = types.ScreenFormTypeProps & {};
@@ -35,6 +35,8 @@ export function DropDownField({
         key2: `${entryValue?.key2 || ''}`,
     });
 
+    const [errors, setErrors] = React.useState<Record<string, undefined | string[]>>({});
+
     React.useEffect(() => {
         onChangeRef.current = onChange;
     }, [onChange]);
@@ -47,7 +49,8 @@ export function DropDownField({
     }, []);
 
     React.useEffect(() => {
-        if (!conditionMet) {
+        const errs = Object.values(errors).filter(e => !!e?.length);
+        if (!conditionMet && !errs.length) {
             clearManualCommitTimeout();
             onChangeRef.current({
                 value: null,
@@ -66,7 +69,7 @@ export function DropDownField({
                 key2: '',
             });
         }
-    }, [clearManualCommitTimeout, conditionMet]);
+    }, [clearManualCommitTimeout, conditionMet, errors]);
 
     React.useEffect(() => {
         // A pending commit means the user is mid-typing; syncing the (older)
@@ -159,6 +162,21 @@ export function DropDownField({
         };
     }, [clearManualCommitTimeout]);
 
+    React.useEffect(() => {
+        const errors: Record<string, undefined | string[]> = {};
+
+        if (selected?.enterValueManually) {
+            const value2 = localValue.value2;
+            errors[selected.value] = validateCustomFieldInput(value2, {
+                required: true,
+                min: selected.min,
+                max: selected.max,
+            });
+        }
+
+        setErrors(errors);
+    }, [localValue, opts, selected]);
+
     return (
         <Box
             {...(!(selected?.option || selected?.enterValueManually) ? undefined : {
@@ -224,8 +242,9 @@ export function DropDownField({
 
                     <TextInput
                         editable={conditionMet && canEdit}
-                        label={`${manualLabel}${field.optional ? '' : ' *'}`}
+                        label={`${manualLabel}${field.optional ? '' : ' *'}${!selected.max ? '' : ` (${selected.max} max)`}`}
                         value={localValue.value2}
+                        maxLength={selected.max}
                         onChangeText={value2 => {
                             const nextState = {
                                 value: localValue.value,
@@ -239,8 +258,9 @@ export function DropDownField({
                         onBlur={() => {
                             commitManualValue(localValue.value2, true);
                         }}
-                        errors={manualEntryMissing ? ['This field is required'] : []}
+                        errors={errors[selected.value]}
                     />
+                    {!!selected.max && <Text variant="caption" color="textSecondary">{`max characters: ${selected.max}`}</Text>}
                 </>
             )}
         </Box>

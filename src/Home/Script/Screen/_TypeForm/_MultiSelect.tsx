@@ -4,7 +4,7 @@ import Icon from '@expo/vector-icons/MaterialIcons';
 import { Box, Card, Text, Br, TextInput, useTheme } from '@/src/components';
 import * as types from '@/src/types';
 import { fieldsTypes } from '@/src/constants';
-import { parseFieldValues, parseFieldItems } from '@/src/utils/script-fields-and-items';
+import { parseFieldValues, parseFieldItems, validateCustomFieldInput } from '@/src/utils/script-fields-and-items';
 import { getSelectionConflicts, getSelectionConflictMessage } from '@/src/utils/selection-rules';
 
 type MultiSelectFieldProps = types.ScreenFormTypeProps & {
@@ -37,6 +37,8 @@ export function MultiSelectField({
             return parseFieldItems({ items: field.items, });
         }
     }, [field]);
+
+    const [errors, setErrors] = useState<Record<string, undefined | string[]>>({});
 
    const getValue = useCallback(() => {
         return opts.reduce((acc, o) => {
@@ -105,7 +107,8 @@ export function MultiSelectField({
     }, [clearScheduledSync, emitSelectionState]);
 
     useEffect(() => { 
-        if (!conditionMet) {
+        const errs = Object.values(errors).filter(e => !!e?.length);
+        if (!conditionMet && !errs.length) {
             clearScheduledSync();
             onChange({ 
                 value: null,
@@ -115,7 +118,7 @@ export function MultiSelectField({
             }); 
             setValue(getValue());
         }
-    }, [clearScheduledSync, conditionMet, getValue, onChange]);
+    }, [clearScheduledSync, conditionMet, getValue, onChange, errors]);
 
     useEffect(() => {
         return () => {
@@ -126,6 +129,21 @@ export function MultiSelectField({
     // useEffect(() => {
     //     setValue(getValue());
     // }, [getValue]);
+
+    useEffect(() => {
+        const errors: Record<string, undefined | string[]> = {};
+        opts.forEach(item => {
+            if (item.enterValueManually) {
+                const value2 = value[item.value]?.value2;
+                errors[item.value] = validateCustomFieldInput(value2, {
+                    required: true,
+                    min: item.min,
+                    max: item.max,
+                });
+            }
+        });
+        setErrors(errors);
+    }, [value, opts]);
 
     return (
         <Box>
@@ -272,6 +290,7 @@ export function MultiSelectField({
                                     <TextInput
                                         label={manualLabel}
                                         value={value2 || ''}
+                                        maxLength={o.max}
                                         onChangeText={value2 => {
                                             const updatedState = {
                                                 ...value,
@@ -288,8 +307,9 @@ export function MultiSelectField({
                                         onBlur={() => {
                                             scheduleSelectionSync(valueRef.current, true);
                                         }}
-                                        errors={!value2?.trim() ? ['This field is required'] : undefined}
+                                        errors={errors[o.value]}
                                     />
+                                    {!!o.max && <Text variant="caption" color="textSecondary">{`max characters: ${o.max}`}</Text>}
                                 </Box>
                             </>
                         )}

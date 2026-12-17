@@ -13,6 +13,7 @@ import { Box, Text, useTheme } from './Theme';
 type ModalAction = {
     color?:any;
     label: React.ReactNode;
+    disabled?: boolean;
     onPress?: TouchableOpacityProps['onPress'];
 };
 
@@ -96,7 +97,8 @@ export function Modal({
                                             <TouchableOpacity 
                                                 key={i}
                                                 onPress={action.onPress}
-                                                style={{ paddingHorizontal: theme.spacing.xl }}
+                                                style={{ paddingHorizontal: theme.spacing.xl, opacity: action.disabled ? .5 : undefined, }}
+                                                disabled={action.disabled}
                                             >
                                                 {typeof action.label !== 'string' ? action.label : (
                                                     <Text
