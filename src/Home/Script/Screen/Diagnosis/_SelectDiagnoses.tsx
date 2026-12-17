@@ -5,6 +5,7 @@ import { useScriptContext } from '@/src/contexts/script';
 import { Box, Text, Modal, Card, Br, TextInput, CONTENT_STYLES } from '../../../../components';
 import * as types from '../../../../types';
 import { getSelectionConflictMessage, getSelectionConflicts } from '@/src/utils/selection-rules';
+import { validateCustomFieldInput } from '@/src/utils/script-fields-and-items';
 
 type SelectDiagnosesProps = types.DiagnosisSectionProps & {
     
@@ -23,12 +24,23 @@ export function SelectDiagnoses({
     const metadata = activeScreen?.data?.metadata;
 
     const [customValue, setCustomValue] = React.useState('');
-    const [customValueModal, setCustomValueModal] = React.useState<null | { onClose: (opts: { customValue: any; }) => void; }>(null);
+    const [customValueModal, setCustomValueModal] = React.useState<null | { 
+        min?: number;
+        max?: number;
+        onClose: (opts: { customValue: any; }) => void; 
+    }>(null);
     const closeCustomValueModal = () => {
         if (customValueModal?.onClose) customValueModal.onClose({ customValue });
         setCustomValueModal(null);
         setCustomValue('');
     };
+    const getCustomValueErrors = React.useCallback((value = customValue) => {
+        return validateCustomFieldInput(value, {
+            required: false,
+            min: customValueModal?.min,
+            max: customValueModal?.max,
+        });
+    }, [customValueModal, customValue]);
 
     const items: any[] = metadata.items.map((item: any) => {
         const d = allDiagnoses.map(d => d.data).find(d => (d.key === item?.id) || (d.name === item?.id));
@@ -55,7 +67,6 @@ export function SelectDiagnoses({
             }),
         };
     });
-
 
     const exclusiveIsSelected = items
         .filter(item => item.exclusive)
@@ -101,8 +112,12 @@ export function SelectDiagnoses({
             
                         const setValue = (val?: Partial<types.Diagnosis>) => {
                             setHcwDiagnoses([
-                                ...hcwDiagnoses.filter(d => !isExclusive ? true : !items.map(item => item.label).includes(d.name)), 
-                                {
+                                ...hcwDiagnoses.filter(d => !isExclusive ? true : !items.map(item => item.label).includes(d.name))
+                                .map(item => item?.key !== diagnosis?.key ? item : {
+                                    ...item,
+                                    ...val,
+                                }), 
+                                ...(isSelected ? [] : [{
                                     ...getDefaultDiagnosis({
                                         key: item.key,
                                         name: item.label,
@@ -119,7 +134,7 @@ export function SelectDiagnoses({
                                         severity_order: item.severity_order,
                                         ...val,
                                     }),
-                                },
+                                }]),
                             ]);
                         };
 
@@ -151,7 +166,11 @@ export function SelectDiagnoses({
                                             }
 
                                             if (item.enterValueManually) {
-                                                setCustomValueModal({ onClose: setValue });
+                                                setCustomValueModal({ 
+                                                    onClose: setValue,
+                                                    min: item.min ? Number(item.min) : undefined,
+                                                    max: item.max ? Number(item.max) : undefined, 
+                                                });
                                             } else {
                                                 setValue();
                                             }
@@ -191,7 +210,11 @@ export function SelectDiagnoses({
                                     <TouchableOpacity 
                                         onPress={() => {
                                             setCustomValue(diagnosis.customValue);
-                                            setCustomValueModal({ onClose: setValue });
+                                            setCustomValueModal({ 
+                                                onClose: setValue,
+                                                min: item.min ? Number(item.min) : undefined,
+                                                max: item.max ? Number(item.max) : undefined,  
+                                            });
                                         }}
                                     >
                                         <Text variant="caption">Edit value</Text>
@@ -211,12 +234,13 @@ export function SelectDiagnoses({
                 actions={[
                     {
                         label: 'Cancel',
-                        onPress: () => closeCustomValueModal(),
+                        onPress: () => setCustomValueModal(null),
                     },
-                    ...(!customValue ? [] : [{
+                    {
                         label: 'Save',
                         onPress: () => closeCustomValueModal(),
-                    }])
+                        disabled: !!getCustomValueErrors()?.length,
+                    },
                 ]}
             >
                 <Box>
@@ -224,7 +248,10 @@ export function SelectDiagnoses({
                         value={customValue}
                         onChangeText={val => setCustomValue(val)}
                         placeholder="Custom value"
+                        errors={getCustomValueErrors()}
+                        maxLength={customValueModal?.max}
                     />
+                    {!!customValueModal?.max && <Text variant="caption" color="textSecondary">{`max characters: ${customValueModal.max}`}</Text>}
                 </Box>
             </Modal>
         </>

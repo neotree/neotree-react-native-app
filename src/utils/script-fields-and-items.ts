@@ -4,6 +4,8 @@ type Option = {
     label: string; 
     enterValueManually?: boolean;
     enterValueManuallyLabel?: string;
+    min?: number;
+    max?: number;
     exclusive?: boolean;
     exclusiveGroup?: string;
     forbidWith?: string[];
@@ -51,6 +53,8 @@ export function parseFieldItems({ items = [], }: {
         label: string;
         value: string;
         enterValueManually?: boolean;
+        min?: number;
+        max?: number;
         exclusive?: boolean;
         exclusiveGroup?: string;
         forbidWith?: string[];
@@ -60,10 +64,33 @@ export function parseFieldItems({ items = [], }: {
     return items.map(({ label2, ...item }) => {
         return {
             ...item,
+            min: item.min ? Number(item.min) : undefined,
+            max: item.max ? Number(item.max) : undefined,
             option: !label2 ? undefined : {
                 key: '',
                 label: label2,
             },
         };
     });
+}
+
+export function validateCustomFieldInput(value = '', opts?: {
+    required?: boolean;
+    min?: number;
+    max?: number;
+}) {
+    const errs: string[] = [];
+    const min = opts?.min ? Number(opts.min) : undefined;
+    const max = opts?.max ? Number(opts.max) : undefined;
+
+    if (value) {
+        if (min && (value.length < min)) {
+            errs.push('Value too short. Minimum characters: ' + min);
+        } else if (max && (value.length > max)) {
+            errs.push('Value too long. Maximum characters: ' + max);
+        }
+    } else if (opts?.required) {
+        errs.push('This field is required');
+    }
+    return errs.length ? errs : undefined;
 }
