@@ -101,7 +101,6 @@ export function DropDownField({
     );
 
     const manualLabel = `${selected?.enterValueManuallyLabel || ''}`.trim() || `Specify ${selected?.label || field.label || ''}`;
-    const manualEntryMissing = !!selected?.enterValueManually && !`${localValue.value2 || ''}`.trim();
 
     const emitChange = React.useCallback((params: {
         value: string | number | null;
