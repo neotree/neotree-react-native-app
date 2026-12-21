@@ -1,6 +1,7 @@
 import { dbTransaction } from './db';
 import { makeApiCall } from './api';
 import { scheduleExportSessions } from './exportSessions';
+import { checkSessionOnDevice } from './dataContractStore';
 import { logError } from '@/src/utils/logError';
 
 export const saveSession = (data: any = {}) => new Promise<any>((resolve, reject) => {
@@ -81,6 +82,10 @@ export const saveSession = (data: any = {}) => new Promise<any>((resolve, reject
 		// sessions can be exported, so drafts must not trigger a database sweep.
 		if (payloadData.completed_at && !payloadData.canceled_at) {
 			scheduleExportSessions();
+
+			// Reported only: the session is saved and exported as collected.
+			checkSessionOnDevice({ script_id: data.script_id, data: payloadData }, { when: 'completed', required: true })
+				.catch(e => logError('dataContract.checkSession', e));
 		}
 
 		resolve({ application, sessionID });

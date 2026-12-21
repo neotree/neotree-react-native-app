@@ -825,6 +825,18 @@ function useScriptContextValue(props: ScriptContextProviderProps) {
                     setActiveScreenIndex(activeScreenIndex);
                 }
             }
+
+            // A draft reopened after the script changed: say which answers no longer fit.
+            // Advisory only; the draft keeps its answers until they are changed.
+            const resumed = route.params?.session;
+            if (resumed?.data?.form?.length && !resumed.data.completed_at) {
+                api.checkSessionOnDevice(resumed, { when: 'resumed', required: false })
+                    .then(problems => {
+                        const lines = [...new Set(api.problemsForUser(problems).map(api.describeProblemForUser))];
+                        if (lines.length) Alert.alert('This script has changed', lines.join('\n'));
+                    })
+                    .catch(e => logError('scriptContext.checkResumedSession', e));
+            }
         } catch (e: any) {
             logError('scriptContext.loadScript', e);
             setLoadScriptError(e.message);
