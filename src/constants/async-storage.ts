@@ -3,4 +3,6 @@ export const ASYNC_STORAGE_KEYS = {
     EXPORT_QUEUE: 'EXPORT_QUEUE',
     PRINTER_LAST_ADDRESS: 'PRINTER_LAST_ADDRESS',
     PRINTER_QR_OFFSETS: 'PRINTER_QR_OFFSETS',
+    // The app version that last checked the sessions stored on the device.
+    SESSIONS_CHECKED_APP_VERSION: 'SESSIONS_CHECKED_APP_VERSION',
 };

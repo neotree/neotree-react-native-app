@@ -8,6 +8,7 @@ import { useAppContext } from './AppContext';
 import { Splash } from './components';
 import { SyncStatus } from './components/sync-status';
 import { DataContractNotice } from './components/data-contract-notice';
+import { checkStoredSessionsAfterUpdate } from './data/afterAppUpdate';
 import { logError } from '@/src/utils/logError';
 
 export const assets = Object.values(registerdAssets);
@@ -34,6 +35,12 @@ export function Navigation() {
     }, [setSyncDataResponse]);
 
     React.useEffect(() => { if (!ready) initialiseApp(); }, [ready, initialiseApp]);
+
+    // After the first sync, so the schema is up to date. Reports only; never blocks the app.
+    React.useEffect(() => {
+        if (!ready) return;
+        checkStoredSessionsAfterUpdate().catch(e => logError('sessions.afterAppUpdate', e));
+    }, [ready]);
 
     // Registered once: NetInfo transitions and circuit resets aren't tied to location.
     React.useEffect(() => {
