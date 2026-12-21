@@ -7,6 +7,7 @@ import { syncData, addSocketEventsListeners, registerExportOnReconnect } from '.
 import { useAppContext } from './AppContext';
 import { Splash } from './components';
 import { SyncStatus } from './components/sync-status';
+import { DataContractNotice } from './components/data-contract-notice';
 import { logError } from '@/src/utils/logError';
 
 export const assets = Object.values(registerdAssets);
@@ -63,6 +64,7 @@ export function Navigation() {
             <StatusBar style="dark" />
             {!authenticatedUser ? <Authentication /> : <HomeNavigator />}
             <SyncStatus />
+            {!!authenticatedUser && <DataContractNotice />}
         </>
     );
 }
