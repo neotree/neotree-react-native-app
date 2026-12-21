@@ -2,6 +2,7 @@
 import * as SQLite from 'expo-sqlite';
 
 import {
+    DATA_CONTRACT_TABLE_COLUMNS,
     EXPORTS_MIGRATION_STATEMENTS,
     EXPORTS_TABLE_COLUMNS,
     SESSION_INDEX_STATEMENTS,
@@ -85,6 +86,8 @@ export async function createTablesIfNotExist() {
     const sessionsTableColumns = SESSIONS_TABLE_COLUMNS.join(',');
 
     const exportsTableColumns = EXPORTS_TABLE_COLUMNS.join(',');
+
+    const dataContractTableColumns = DATA_CONTRACT_TABLE_COLUMNS.join(',');
 
     const authenticatedUserTableColumns = [
         'id integer primary key not null',
@@ -178,6 +181,7 @@ export async function createTablesIfNotExist() {
         dbTransaction(`create table if not exists exports (${exportsTableColumns});`),
         dbTransaction(`create table if not exists exceptions (${exceptionTableColumns});`),
         dbTransaction(`create table if not exists nt_aliases (${aliasesTableColumns});`),
+        dbTransaction(`create table if not exists data_contract (${dataContractTableColumns});`),
     ]);
 }
 export const addNewColumns = async () => {
@@ -297,6 +301,7 @@ export const resetApp = async () => {
         dbTransaction(`drop table if exists exceptions;`),
         dbTransaction(`drop table if exists aliases;`),
         dbTransaction(`drop table if exists nt_aliases;`),
+        dbTransaction(`drop table if exists data_contract;`),
     ]);
     await ensureSchema();
 };

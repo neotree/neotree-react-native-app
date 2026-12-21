@@ -13,6 +13,8 @@ import { logError } from '@/src/utils/logError';
 import { flushOccurrenceCounts } from '@/src/utils/handleCrashes';
 import { addBreadcrumb } from '@/src/utils/breadcrumbs';
 import { runPooled } from '@/src/utils/runPooled';
+import { fetchDataContract, getDataContract, getUnseenContractUpdate, reportContractUpdate, saveDataContract } from './dataContractStore';
+import type { ContractUpdate } from './dataContract';
 
 
 // Delivered rows are kept briefly so a backend that re-requests them still has
@@ -187,6 +189,15 @@ export async function syncData(opts?: { force?: boolean; }) {
                     updatedAt: new Date().toISOString(),
                 };
 
+                // The data contract for these screens. Optional: an editor without it, or a
+                // failed request, leaves the stored contract as it is and the sync goes on.
+                const fetchedContract = await fetchDataContract();
+                const storedContract = fetchedContract ? {
+                    previous: await getDataContract(),
+                    unseen: await getUnseenContractUpdate(),
+                } : null;
+                let contractUpdate: ContractUpdate | null = null;
+
                 // Replace-everything is all-or-nothing: if any part of the bulk download/validation/transaction fails, the local db is left unchanged. The exclusive transaction below ensures that no other db operations can interleave with this one.
                 await db.withExclusiveTransactionAsync(async (txn: any) => {
                     const tablesToReplace = ['scripts', 'screens', 'diagnoses', 'problems', 'config_keys', 'drugs_library'];
@@ -300,7 +311,17 @@ export async function syncData(opts?: { force?: boolean; }) {
                         undefined,
                         txn
                     );
+
+                    if (fetchedContract && storedContract) {
+                        try {
+                            contractUpdate = await saveDataContract(fetchedContract, storedContract, txn);
+                        } catch (e) {
+                            logError('dataContract.save', e);
+                        }
+                    }
                 });
+
+                if (contractUpdate) reportContractUpdate(contractUpdate);
 
 
                 // Drain the exceptions table to both backends.
@@ -349,6 +370,16 @@ export async function syncData(opts?: { force?: boolean; }) {
 
                 if (opts?.force || !app?.webeditor_info?.version) throw new Error(e);
             }
+        }
+    }
+
+    // A device that has no contract yet (first sync since this app version) gets one
+    // without waiting for the next script change.
+    if (shouldAttempt && !(await getDataContract())) {
+        const fetchedContract = await fetchDataContract();
+        if (fetchedContract) {
+            await saveDataContract(fetchedContract, { previous: null, unseen: null })
+                .catch(e => logError('dataContract.save', e));
         }
     }
 

@@ -27,3 +27,7 @@ export * from './sessions';
 export * from './socket';
 
 export * from './circuitBreaker';
+
+export * from './dataContract';
+
+export * from './dataContractStore';

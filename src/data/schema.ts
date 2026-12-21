@@ -74,3 +74,16 @@ export const EXPORTS_MIGRATION_STATEMENTS = [
     `DELETE FROM exports WHERE id NOT IN (SELECT MAX(id) FROM exports GROUP BY session_id);`,
     `CREATE UNIQUE INDEX IF NOT EXISTS exports_session_id_idx ON exports(session_id);`,
 ];
+
+/**
+ * One row (id 1): the latest data contract synced from the editor, and the
+ * breaking and rule changes it brought, until the health worker dismisses them.
+ */
+export const DATA_CONTRACT_TABLE_COLUMNS = [
+    'id integer primary key not null',
+    'data_version integer',
+    'contract text',
+    'changes text',
+    'changes_seen boolean default 1',
+    'updatedAt datetime',
+];
